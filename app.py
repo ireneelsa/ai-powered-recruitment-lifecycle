@@ -28,6 +28,7 @@ from pdf2image import convert_from_bytes
 from utils.text_cleaning import clean_text
 
 load_dotenv()
+os.environ["ANONYMIZED_TELEMETRY"] = "False"
 
 MIN_READABLE_TEXT_LENGTH = 50
 
@@ -111,8 +112,8 @@ def load_faq_chunks() -> list[str]:
     return chunks
 
 
-def build_knowledge_base() -> None:
-    """Build the local Chroma knowledge base from the company FAQ file."""
+def build_knowledge_base(jd_text: str | None = None) -> None:
+    """Build the local Chroma knowledge base from company FAQ and optional JD content."""
     try:
         import chromadb
         from chromadb.config import Settings
@@ -126,26 +127,53 @@ def build_knowledge_base() -> None:
 
     try:
         collection = client.get_collection(name=KB_COLLECTION_NAME)
-        if collection.count() > 0:
-            return
     except Exception:
         collection = client.create_collection(name=KB_COLLECTION_NAME)
 
-    chunks = load_faq_chunks()
-    if not chunks:
+    if collection.count() == 0:
+        chunks = load_faq_chunks()
+        documents: list[str] = chunks.copy()
+        ids: list[str] = [f"faq_{i}" for i in range(len(chunks))]
+        metadatas: list[dict[str, str]] = [{"source": "company_faq"} for _ in chunks]
+
+        if jd_text:
+            ids.append("job_description")
+            documents.append(jd_text)
+            metadatas.append({"source": "job_description"})
+
+        if not documents:
+            return
+
+        embed_model = SentenceTransformer("all-MiniLM-L6-v2")
+        embeddings = embed_model.encode(documents, show_progress_bar=False, convert_to_numpy=True)
+        if hasattr(embeddings, "tolist"):
+            embeddings = embeddings.tolist()
+
+        collection.add(
+            ids=ids,
+            documents=documents,
+            metadatas=metadatas,
+            embeddings=embeddings,
+        )
         return
 
-    embed_model = SentenceTransformer("all-MiniLM-L6-v2")
-    embeddings = embed_model.encode(chunks, show_progress_bar=False, convert_to_numpy=True)
-    if hasattr(embeddings, "tolist"):
-        embeddings = embeddings.tolist()
+    if jd_text:
+        try:
+            collection.delete(ids=["job_description"])
+        except Exception:
+            pass
 
-    collection.add(
-        ids=[f"faq_{i}" for i in range(len(chunks))],
-        documents=chunks,
-        metadatas=[{"source": "company_faq"} for _ in chunks],
-        embeddings=embeddings,
-    )
+        embed_model = SentenceTransformer("all-MiniLM-L6-v2")
+        embeddings = embed_model.encode([jd_text], show_progress_bar=False, convert_to_numpy=True)
+        if hasattr(embeddings, "tolist"):
+            embeddings = embeddings.tolist()
+
+        collection.add(
+            ids=["job_description"],
+            documents=[jd_text],
+            metadatas=[{"source": "job_description"}],
+            embeddings=embeddings,
+        )
 
 
 def query_knowledge_base(question: str, n_results: int = 2) -> list[str]:
@@ -172,7 +200,8 @@ def query_knowledge_base(question: str, n_results: int = 2) -> list[str]:
 
 def answer_role_question(user_question: str) -> str | None:
     """Answer a candidate's question using the local knowledge base and Groq."""
-    build_knowledge_base()
+    jd_text = st.session_state.get("jd_text")
+    build_knowledge_base(jd_text)
     chunks = query_knowledge_base(user_question, n_results=2)
     context = "\n\n".join(f"Context {i+1}:\n{chunk}" for i, chunk in enumerate(chunks))
 
@@ -493,6 +522,9 @@ def main() -> None:
     if jd_text.strip() and resume_text and not extraction_failed:
         st.session_state.jd_text = jd_text.strip()
         st.session_state.resume_text = resume_text
+        if st.session_state.get("kb_last_jd_text") != st.session_state.jd_text:
+            build_knowledge_base(st.session_state.jd_text)
+            st.session_state.kb_last_jd_text = st.session_state.jd_text
 
     # ------------------------------------------------------------------
     # Phase 2: Analyze profile

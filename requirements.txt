@@ -4,6 +4,9 @@ pytesseract
 pdf2image
 Pillow
 groq
-chromadb
 sentence-transformers
 python-dotenv
+
+protobuf==4.25.3
+
+chromadb==0.5.23
