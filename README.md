@@ -1,68 +1,60 @@
-AI Prescreening Prototype — Phase 1 & 2
+Probe — Adaptive AI Prescreening Bot
+====================================
 
-Overview
-- Phase 1: Resume + Job Description ingestion (PDF extraction + OCR fallback).
-- Phase 2: Profile analysis using Groq (JSON-only response schema).
+Live demo: [Add your Streamlit Cloud URL]
 
-Requirements
-- System (install separately):
-  - poppler-utils (required by `pdf2image` to convert PDFs to images)
-    - Windows: https://github.com/oschwartz10612/poppler-windows/releases
-    - macOS: `brew install poppler`
-    - Linux: `sudo apt-get install poppler-utils`
-  - Tesseract OCR (required by `pytesseract`)
-    - Windows: https://github.com/UB-Mannheim/tesseract/wiki
-    - macOS: `brew install tesseract`
-    - Linux: `sudo apt-get install tesseract-ocr`
+Probe is an AI prescreening bot that compares resumes against job descriptions, generates adaptive screening questions, conducts conversational candidate interviews, and supports candidate Q&A with RAG-powered role/company knowledge. It also produces a structured recruiter evaluation with fit scoring, evidence, and red flags.
 
-- Python packages: listed in `requirements.txt` (install with pip)
+## Key Features
 
-Setup
-1. Create a virtual environment (recommended):
+- Adaptive question generation from JD/resume gap analysis
+- OCR fallback for scanned resume PDFs
+- RAG-powered company and role Q&A
+- Structured fit scoring with evidence and red flags
+- Job description vs resume gap analysis using Groq
 
-   python -m venv .venv
-   .venv\Scripts\activate   # Windows
-   source .venv/bin/activate  # macOS / Linux
+## Tech Stack
 
-2. Install Python dependencies:
+- Streamlit
+- Groq (Llama 3.3)
+- ChromaDB + sentence-transformers
+- pdfplumber + pytesseract for resume parsing
 
-   pip install -r requirements.txt
+## Setup
 
-3. Configure Groq API credentials:
+```bash
+git clone <repo-url>
+cd "my projects/AI-powered-recruitment-lifecycle"
+python -m venv .venv
+.venv\Scripts\activate      # Windows
+# source .venv/bin/activate  # macOS / Linux
+pip install -r requirements.txt
+```
 
-   - Copy `.env.example` to `.env` and set your `GROQ_API_KEY`.
+Create a `.env` file with your Groq API key:
 
-   Note: The app reads environment variables via `os.getenv()`. `load_dotenv()` is already
-   called at the top of `app.py` so `.env` values will be loaded automatically.
+```env
+GROQ_API_KEY=your_groq_api_key_here
+```
 
-   from dotenv import load_dotenv
-   load_dotenv()
+Run the app:
 
-   Do NOT commit a real `.env` file with secrets.
+```bash
+streamlit run app.py
+```
 
-Running the app
+## Project Structure
 
-   streamlit run app.py
+- `app.py` — main Streamlit application
+- `data/` — knowledge base content used for RAG
+- `utils/` — helper utilities such as text cleaning
 
-Using Phase 2 (Profile Analysis)
-- Ensure `GROQ_API_KEY` is set in your environment (or in `.env` if you
-  configured `python-dotenv` and loaded it).
-- Paste a Job Description, upload a PDF resume, then click "Analyze Profile →".
-- The app will call Groq and display a JSON-parsed analysis
-  (skills matched, skills missing, claims to verify, overall summary).
+## Known Limitations
 
-Troubleshooting
-- If resume extraction returns blank text, make sure `poppler` and
-  `tesseract` are installed and available on PATH.
-- If Groq fails to respond or parsing fails, the raw response will be shown
-  in the Streamlit UI for debugging.
-- If you don't have a Groq key yet, get one from the Groq developer portal.
+- OCR accuracy can degrade on poor-quality scanned resumes
+- RAG is currently limited to company FAQ and job description support
+- Free-tier API usage may hit rate limits or response caps
 
-Files of interest
-- `app.py` — main Streamlit app (Phase 1 + Phase 2 hooks)
-- `requirements.txt` — Python packages
-- `.env.example` — example env variables (do not commit secrets)
+## Credit
 
-Next steps
-- Improve prompts and add safety/guardrails for Gemini responses.
-- Implement Phase 2 scoring and structured matching logic.
+Built as part of the Product & AI Intern assignment for Embark Services Pvt. Ltd.
