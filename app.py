@@ -30,6 +30,15 @@ from utils.text_cleaning import clean_text
 load_dotenv()
 os.environ["ANONYMIZED_TELEMETRY"] = "False"
 
+# Try importing chromadb once to detect RAG availability early and avoid
+# crashing the app when chromadb/opentelemetry/protobuf raise errors.
+RAG_AVAILABLE = True
+try:
+    import chromadb  # type: ignore
+except Exception as _e:
+    RAG_AVAILABLE = False
+    print(f"ChromaDB unavailable at startup: {_e}")
+
 MIN_READABLE_TEXT_LENGTH = 50
 
 
@@ -114,12 +123,15 @@ def load_faq_chunks() -> list[str]:
 
 def build_knowledge_base(jd_text: str | None = None) -> None:
     """Build the local Chroma knowledge base from company FAQ and optional JD content."""
+    if not RAG_AVAILABLE:
+        return
+
     try:
         import chromadb
         from chromadb.config import Settings
         from sentence_transformers import SentenceTransformer
-    except ImportError:
-        st.error("Phase 5 requires `chromadb` and `sentence-transformers` packages. Add them to requirements.txt.")
+    except Exception as e:
+        print(f"Skipping KB build; dependency error: {e}")
         return
 
     KB_PATH.mkdir(parents=True, exist_ok=True)
@@ -178,18 +190,18 @@ def build_knowledge_base(jd_text: str | None = None) -> None:
 
 def query_knowledge_base(question: str, n_results: int = 2) -> list[str]:
     """Query the local Chroma knowledge base for relevant FAQ chunks."""
+    if not RAG_AVAILABLE:
+        return []
+
     try:
         import chromadb
-    except ImportError:
-        return []
-
-    client = chromadb.PersistentClient(path=str(KB_PATH))
-    try:
+        client = chromadb.PersistentClient(path=str(KB_PATH))
         collection = client.get_collection(name=KB_COLLECTION_NAME)
-    except Exception:
+        results = collection.query(query_texts=[question], n_results=n_results, include=["documents"])
+    except Exception as e:
+        print(f"ChromaDB query failed: {e}")
         return []
 
-    results = collection.query(query_texts=[question], n_results=n_results, include=["documents"])
     docs = []
     if isinstance(results, dict):
         documents = results.get("documents", [])
@@ -200,9 +212,16 @@ def query_knowledge_base(question: str, n_results: int = 2) -> list[str]:
 
 def answer_role_question(user_question: str) -> str | None:
     """Answer a candidate's question using the local knowledge base and Groq."""
-    jd_text = st.session_state.get("jd_text")
-    build_knowledge_base(jd_text)
-    chunks = query_knowledge_base(user_question, n_results=2)
+    if not RAG_AVAILABLE:
+        return None
+
+    try:
+        jd_text = st.session_state.get("jd_text")
+        build_knowledge_base(jd_text)
+        chunks = query_knowledge_base(user_question, n_results=2)
+    except Exception as e:
+        print(f"RAG answer failed: {e}")
+        return None
     context = "\n\n".join(f"Context {i+1}:\n{chunk}" for i, chunk in enumerate(chunks))
 
     system_prompt = (
@@ -695,17 +714,18 @@ def main() -> None:
                         st.write("---")
 
         # --- Phase 5: RAG Side-Channel ---
-        with st.expander("Have a question about the role? Ask here"):
-            rag_question = st.text_input("Ask about the role or company", key="rag_question")
-            if st.button("Submit question", key="rag_submit"):
-                if rag_question.strip():
-                    answer = answer_role_question(rag_question.strip())
-                    if answer:
-                        st.info(answer)
+        if RAG_AVAILABLE:
+            with st.expander("Have a question about the role? Ask here"):
+                rag_question = st.text_input("Ask about the role or company", key="rag_question")
+                if st.button("Submit question", key="rag_submit"):
+                    if rag_question.strip():
+                        answer = answer_role_question(rag_question.strip())
+                        if answer:
+                            st.info(answer)
+                        else:
+                            st.info("No answer available from the knowledge base at this time.")
                     else:
-                        st.error("Could not generate an answer from the knowledge base.")
-                else:
-                    st.warning("Please enter a question before submitting.")
+                        st.warning("Please enter a question before submitting.")
 
 
 if __name__ == "__main__":
